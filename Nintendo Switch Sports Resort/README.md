@@ -1,12 +1,18 @@
 # Nintendo Switch Sports Resort — ExeFS patches
 
-Program id `04008e001f098000`, main build id `3941550A42845731651BCD05EDBB4703`.
+Program id `04008e001f098000`, main build id `3941550A42845731651BCD05EDBB47031FFCCA26` (20 bytes, not 16).
 
 On the SD card the file must be named exactly
 
-    /kaihen/exefs_patches/<any-folder-name>/3941550A42845731651BCD05EDBB4703.ips
+    /kaihen/exefs_patches/<any-folder-name>/3941550A42845731651BCD05EDBB47031FFCCA26.ips
 
 (the loader matches the file name against the NSO build id; the folder name is just a label).
+The name must carry every non-zero build-id byte: the loader requires all bytes after the
+name's digits to be zero (`nsoIpsNameMatchesBuildId`), so the usual 32-digit name
+`3941550A...4703.ips` is silently ignored for this game.
+This game's `main` is ZBIC-compressed (NSO flag bit 7). kaiHEN builds before ZBIC support
+in `layeredfs/codefs_nso.cpp` skip every exefs patch for it; use a build that has
+`layeredfs/codefs_zbic.c`.
 Only one file per directory is applied. To combine patches, merge their records into ONE
 IPS32 file.
 
