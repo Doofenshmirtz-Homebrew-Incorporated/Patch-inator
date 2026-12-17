@@ -12,38 +12,44 @@ IPS32 file.
 
 | folder | contents | effect |
 | --- | --- | --- |
-| `points-x100/` | image `0x381a9a0`, 15 instructions (rewrites one leaf function) | every Point (currency) gain is multiplied by 100 |
+| `multiplier-x100/` | cave `0x34acce8` + 4 call sites | every Point multiplier on the result screen is x100 (x1.1 -> x110) |
 
-## points-x100
+## multiplier-x100
 
-At the end of a match the result screen shows the "Point settlement": base points, then the
-bonus ratios from `AnnaRewardParam` (`ActivityPointRatio`, `WinPointRatio`, `PlayingBonus`,
-...) each add to a running gain, then a count-up adds that gain to your balance.
+At the end of a match the result screen shows the Point settlement: base points, then bonus
+stages. Each stage asks the reward manager for a ratio from `AnnaRewardParam` and, if it is
+above 1.0, does `gain = round(gain * ratio)` and shows the ratio ("x1.1"). See
+`main+0x3819fb8` for an example.
 
-`main+0x381a9a0` is the *enter* handler of that count-up state (its update is `+0x381a9e0`
-and its exit is `+0x381aac0`). It reads the final gain (`this+0x118`) and sets the per-frame
-count rate (`this+0x120`). The patch rewrites it to do `gain *= 100` first, keeping the
-original logic:
+The reward manager getters load the matched entry's `PointRatio` with `ldr s8,[x0]` and
+return it:
+
+| getter | table | patched load |
+| --- | --- | --- |
+| `0x3498830` | `WinPointRatio` | `0x349890c` |
+| `0x3498930` | `SurvivalPointRatio` | `0x3498a28` |
+| `0x3498a50` | `RankingPointRatio` | `0x3498b60` |
+| `0x3498c80` (`0x3498d80` for `PlayingBonus`) | `PlayingBonus` | `0x3498d5c` |
+
+Each of these loads becomes `bl 0x34acce8`. That address is a 6-word alignment gap before
+the function at `0x34acd00`, and nothing branches into it. The cave holds:
 
 ```
-ldr  w8,[x0,#0x118] ; mov w9,#100 ; mul w8,w8,w9 ; str w8,[x0,#0x118]
-str  wzr,[x0,#0x120] ; str wzr,[x0,#0x110]
-cmp  w8,#1 ; b.lt ret
-ldr  w9,[x0,#0x128] ; cmp w9,#1 ; ccmp w8,w9,#8,ge
-udiv w10,w8,w9 ; csinc w10,w10,wzr,ge ; str w10,[x0,#0x120]
+ldr  s8,[x0]
+fmov s0,#10.0        ; 100 is not an fmov immediate, so multiply by 10 twice
+fmul s8,s8,s0
+fmul s8,s8,s0
 ret
 ```
 
-The function grows by one instruction, into the alignment padding at `0x381a9d8`. The next
-function starts at `0x381a9e0`.
+Clobbering `s0` and `x30` is safe: each getter's epilogue does `fmov s0,s8`, then restores
+`x29/x30` from the stack before `retab`. A missing entry still returns 1.0, which the stage
+skips, so only real multipliers are scaled. The shown multiplier and the points it awards
+both go x100. The balance is still capped by the game at 9,999,999.
 
-Everything after this uses the multiplied value: the count-up display, the new balance
-(`this+0x11c = balance + gain`), the game's own 9,999,999 balance cap and save commit
-(`+0x381ab20`), and the "total points earned" stats. The count-up also runs faster, because
-the rate is gain / frames.
-
-Not covered: Points granted outside the result-screen settlement (if there are any,
-e.g. achievement or stamp rewards that give Points directly).
+Not changed: `ActivityPointRatio` (getter `0x3498730`, used at `0x363c6xx`). Its values
+(35, 28, 5, ...) convert activity stats into base points; they are not the shown multiplier.
+Also not changed: online campaign ratios (`0x3498e90` / `0x3498f70` -> `0x307ad50`).
 
 Record offsets in the IPS file are `image + 0x100` (NSO header), as for the other patches in
 this repo.
